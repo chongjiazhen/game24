@@ -109,12 +109,13 @@
                             <option value="standard" selected>J=11, Q=12, K=13, A=1</option>
                             <option value="ones">J, Q, K = 10, A = 1</option>
                             <option value="tens40">J, Q, K = 10, A = 1 - Target 40</option>
+                            <option value="nofaces">No face cards (beginner), A = 1</option>
                         </select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Deck Mode</label>
                         <select id="setting-deck-mode" class="w-full bg-felt-950 border border-felt-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
-                            <option value="persist" selected>Persisting (Draw & exhaust, max 13 rounds)</option>
+                            <option value="persist" selected>Persisting (Draw & exhaust, max 13 rounds; 10 without faces)</option>
                             <option value="shuffle">Reshuffle Every Round (Unlimited rounds)</option>
                         </select>
                     </div>
@@ -147,6 +148,7 @@
                     <option value="standard" selected>J=11, Q=12, K=13, A=1</option>
                     <option value="ones">J, Q, K = 10, A = 1</option>
                     <option value="tens40">J, Q, K = 10, A = 1 - Target 40</option>
+                    <option value="nofaces">No face cards (beginner), A = 1</option>
                 </select>
             </div>
 
@@ -303,7 +305,9 @@
         function buildDeck() {
             let deck = [];
             for(let s of SUITS) {
-                for(let v = 1; v <= 13; v++) {
+                // Beginner variant drops J/Q/K: 40 cards, ~87.5% of hands solvable vs ~80.5%
+                const maxRank = state.settings.face === 'nofaces' ? 10 : 13;
+                for(let v = 1; v <= maxRank; v++) {
                     deck.push({ suit: s, val: v });
                 }
             }
@@ -774,6 +778,7 @@
 
             const ranks = raw.map(v => v === '' ? undefined : parseCardRank(v));
             if (ranks.some(r => r === null)) { out.textContent = 'Use 2-10, A, J, Q, K.'; return; }
+            if (face === 'nofaces' && ranks.some(r => r > 10)) { out.textContent = 'No face cards in this deck - use A, 2-10.'; return; }
             if (filled.length < 4) { out.textContent = `${4 - filled.length} more card${filled.length === 3 ? '' : 's'} needed.`; return; }
 
             const ones = face !== 'standard';
