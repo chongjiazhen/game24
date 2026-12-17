@@ -30,7 +30,7 @@
     <!-- Header -->
     <header class="bg-felt-900 border-b border-felt-800 px-4 sm:px-6 py-4 flex flex-wrap gap-2 justify-between items-center shadow-md">
         <div class="flex items-center space-x-3">
-            <div class="bg-amber-500 text-felt-950 font-bold px-3 py-1.5 rounded-lg text-lg mono shadow">24</div>
+            <div id="target-badge" class="bg-amber-500 text-felt-950 font-bold px-3 py-1.5 rounded-lg text-lg mono shadow">24</div>
             <h1 class="text-xl font-bold tracking-tight text-amber-100">Bluff & Fact <span class="text-xs uppercase bg-felt-800 text-amber-400 px-2 py-0.5 rounded ml-2 border border-felt-700">Card Game</span></h1>
         </div>
         <div id="game-status-badge" class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900 text-emerald-200 border border-emerald-700">
@@ -108,6 +108,7 @@
                         <select id="setting-face" class="w-full bg-felt-950 border border-felt-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
                             <option value="standard" selected>J=11, Q=12, K=13, A=1</option>
                             <option value="ones">J, Q, K = 10, A = 1</option>
+                            <option value="tens40">J, Q, K = 10, A = 1 - Target 40</option>
                         </select>
                     </div>
                     <div>
@@ -131,7 +132,7 @@
         <!-- SOLVER SCREEN -->
         <div id="screen-solver" class="hidden bg-felt-900/80 border border-felt-800 rounded-2xl p-6 sm:p-8 max-w-xl mx-auto w-full shadow-2xl backdrop-blur">
             <h2 class="text-2xl font-bold mb-2 text-amber-100">Solver</h2>
-            <p class="text-slate-400 text-sm mb-6">Enter the four cards from your paper game (2-10, A, J, Q, K) and see every way to make 24.</p>
+            <p class="text-slate-400 text-sm mb-6">Enter the four cards from your paper game (2-10, A, J, Q, K) and see every way to make <span id="solver-target">24</span>.</p>
 
             <div class="grid grid-cols-4 gap-2 sm:gap-4 mb-4">
                 <input type="text" maxlength="2" inputmode="text" autocomplete="off" aria-label="Card 1" class="solver-card mono text-center text-2xl font-bold uppercase bg-felt-950 border border-felt-800 rounded-lg py-4 text-amber-300 focus:outline-none focus:border-amber-500 w-full min-w-0" oninput="onSolverInput(event)" onkeydown="onSolverKey(event)">
@@ -145,6 +146,7 @@
                 <select id="solver-face" onchange="runSolver()" class="w-full bg-felt-950 border border-felt-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
                     <option value="standard" selected>J=11, Q=12, K=13, A=1</option>
                     <option value="ones">J, Q, K = 10, A = 1</option>
+                    <option value="tens40">J, Q, K = 10, A = 1 - Target 40</option>
                 </select>
             </div>
 
@@ -243,8 +245,12 @@
             claims: [], // [{playerIndex, type: 'possible'|'impossible', time}] - only the first claim matters
             backers: [], // playerIndices who back the claim
             proof: { solver: null, challenger: null, target: null, mode: null },
-            settings: { timerClaim: 30, timerSecond: 20, timerProve: 30, face: 'standard', deckMode: 'persist' }
+            settings: { timerClaim: 30, timerSecond: 20, timerProve: 30, face: 'standard', deckMode: 'persist', target: 24 }
         };
+
+        // Variant 'tens40': J/Q/K = 10 with target 40 (10 divides 40; ~82% of hands solvable vs ~75% for 24)
+        function targetFor(face) { return face === 'tens40' ? 40 : 24; }
+        function setTargetBadge(t) { document.getElementById('target-badge').textContent = t; }
 
         const SUITS = ['♠', '♣', '♥', '♦'];
         const SUIT_COLORS = { '♠': 'text-slate-900', '♣': 'text-slate-900', '♥': 'text-rose-600', '♦': 'text-rose-600' };
@@ -281,6 +287,8 @@
             state.settings.timerProve = parseInt(document.getElementById('setting-timer-prove').value);
             state.settings.face = document.getElementById('setting-face').value;
             state.settings.deckMode = document.getElementById('setting-deck-mode').value;
+            state.settings.target = targetFor(state.settings.face);
+            setTargetBadge(state.settings.target);
             state.round = 1;
             state.deck = buildDeck();
             shuffleDeck(state.deck);
@@ -423,7 +431,7 @@
 
             if(state.phase === 'claim') {
                 phaseName.textContent = 'Claim';
-                bannerText.textContent = 'Be the first player to claim whether 24 is possible or impossible!';
+                bannerText.textContent = `Be the first player to claim whether ${state.settings.target} is possible or impossible!`;
 
                 let html = `<h4 class="text-sm font-bold text-amber-100 mb-4">Make Your Claim</h4><div class="grid grid-cols-1 sm:grid-cols-2 gap-4">`;
                 state.players.forEach((p, idx) => {
@@ -500,7 +508,7 @@
             else if(state.phase === 'prove_solution') {
                 phaseName.textContent = 'Prove';
                 const targetPlayer = state.proof.solver !== null ? state.players[state.proof.solver] : state.players[state.claims[0].playerIndex];
-                bannerText.textContent = `${targetPlayer.name} must provide a mathematical expression using all 4 cards that evaluates to 24.`;
+                bannerText.textContent = `${targetPlayer.name} must provide a mathematical expression using all 4 cards that evaluates to ${state.settings.target}.`;
 
                 controls.innerHTML = `
                     <div class="max-w-md mx-auto">
@@ -588,7 +596,7 @@
             } else {
                 // Claimed impossible. Let's verify if it's ACTUALLY impossible or possible.
                 // For game engine simplicity, we check if any solution exists.
-                let solution = solve24(state.cards.map(c => c.valNum));
+                let solution = solve24(state.cards.map(c => c.valNum), state.settings.target);
                 if(solution) {
                     // It WAS possible! The claimant lied (or failed impossible claim). Claimant loses!
                     let losers = [firstClaim.playerIndex];
@@ -607,7 +615,7 @@
             const expr = document.getElementById('expr-input').value.trim();
             const numbers = state.cards.map(c => c.valNum);
 
-            const validation = validateExpression(expr, numbers);
+            const validation = validateExpression(expr, numbers, state.settings.target);
             if(validation.success) {
                 // Proof is correct!
                 let losers = [];
@@ -626,7 +634,7 @@
                         }
                     });
                 }
-                endRoundSummary(`Successful proof by ${state.players[solverId].name}: <span class="mono text-amber-400">${expr} = 24</span>!`, losers);
+                endRoundSummary(`Successful proof by ${state.players[solverId].name}: <span class="mono text-amber-400">${expr} = ${state.settings.target}</span>!`, losers);
             } else {
                 alert(`Invalid proof: ${validation.error}`);
             }
@@ -656,7 +664,7 @@
             document.getElementById('summary-title').innerHTML = titleHtml;
 
             let details = `Drawn Cards: ${state.cards.map(c => c.display + c.suit).join(', ')}<br>`;
-            let allSolutions = solve24(state.cards.map(c => c.valNum));
+            let allSolutions = solve24(state.cards.map(c => c.valNum), state.settings.target);
             if(allSolutions) {
                 let first = allSolutions[0].expr;
                 let count = allSolutions.length;
@@ -700,6 +708,9 @@
             document.getElementById('screen-setup').classList.add('hidden');
             document.getElementById('screen-solver').classList.remove('hidden');
             document.getElementById('game-status-badge').textContent = 'Solver';
+            const t = targetFor(document.getElementById('solver-face').value);
+            setTargetBadge(t);
+            document.getElementById('solver-target').textContent = t;
             document.querySelector('.solver-card').focus();
         }
 
@@ -707,6 +718,7 @@
             document.getElementById('screen-solver').classList.add('hidden');
             document.getElementById('screen-setup').classList.remove('hidden');
             document.getElementById('game-status-badge').textContent = 'Lobby';
+            setTargetBadge(24);
         }
 
         function clearSolver() {
@@ -752,6 +764,10 @@
 
         function runSolver() {
             const out = document.getElementById('solver-result');
+            const face = document.getElementById('solver-face').value;
+            const target = targetFor(face);
+            setTargetBadge(target);
+            document.getElementById('solver-target').textContent = target;
             const raw = [...document.querySelectorAll('.solver-card')].map(i => i.value.trim());
             const filled = raw.filter(v => v !== '');
             if (filled.length === 0) { out.textContent = 'Enter four cards.'; return; }
@@ -760,15 +776,15 @@
             if (ranks.some(r => r === null)) { out.textContent = 'Use 2-10, A, J, Q, K.'; return; }
             if (filled.length < 4) { out.textContent = `${4 - filled.length} more card${filled.length === 3 ? '' : 's'} needed.`; return; }
 
-            const ones = document.getElementById('solver-face').value === 'ones';
+            const ones = face !== 'standard';
             const nums = ranks.map(r => ones && r > 10 ? 10 : r);
-            const solutions = solve24(nums);
+            const solutions = solve24(nums, target);
 
             out.textContent = '';
             const head = document.createElement('div');
             if (!solutions) {
                 head.className = 'text-rose-400 font-bold';
-                head.textContent = 'Impossible - no solution makes 24.';
+                head.textContent = `Impossible - no solution makes ${target}.`;
                 out.appendChild(head);
                 return;
             }
@@ -778,13 +794,13 @@
             for (const s of solutions) {
                 const row = document.createElement('div');
                 row.className = 'py-0.5';
-                row.textContent = `${s.expr} = 24`;
+                row.textContent = `${s.expr} = ${target}`;
                 out.appendChild(row);
             }
         }
 
         // --- 24 Game Solver & Validator Engine ---
-        function validateExpression(expr, originalNumbers) {
+        function validateExpression(expr, originalNumbers, target = 24) {
             // Only integers, the four binary operators, and parentheses
             if(/[^0-9+\-*/()\s]/.test(expr)) {
                 return { success: false, error: "Only digits, + - * / and parentheses are allowed." };
@@ -816,17 +832,17 @@
             // Evaluate math safely
             try {
                 let val = Function(`return (${compact})`)();
-                if(Math.abs(val - 24) < 0.0001) {
+                if(Math.abs(val - target) < 0.0001) {
                     return { success: true };
                 } else {
-                    return { success: false, error: `Expression evaluates to ${val}, not 24.` };
+                    return { success: false, error: `Expression evaluates to ${val}, not ${target}.` };
                 }
             } catch(e) {
                 return { success: false, error: "Malformed mathematical expression." };
             }
         }
 
-        function solve24(nums) {
+        function solve24(nums, target = 24) {
             // Recursive solver returning all solutions, deduplicated up to commutativity
             // and associativity of + and * (1*2*3*4 and 4*3*2*1 count once).
             const node = (op, a, b, val) => {
@@ -852,7 +868,7 @@
             };
             function getExprs(list) {
                 if (list.length === 1) {
-                    if (Math.abs(list[0].val - 24) < 0.0001) return [list[0]];
+                    if (Math.abs(list[0].val - target) < 0.0001) return [list[0]];
                     return [];
                 }
                 let results = [];
