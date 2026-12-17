@@ -123,6 +123,37 @@
             <button onclick="startGame()" class="w-full bg-amber-500 hover:bg-amber-400 text-felt-950 font-bold py-3 px-4 rounded-xl shadow-lg transition-all transform active:scale-95">
                 Deal Cards & Start Game
             </button>
+            <button onclick="showSolver()" class="w-full mt-3 bg-felt-950 hover:bg-felt-800 text-amber-300 font-semibold py-3 px-4 rounded-xl border border-felt-800 transition-all">
+                Solver Mode (paper cards)
+            </button>
+        </div>
+
+        <!-- SOLVER SCREEN -->
+        <div id="screen-solver" class="hidden bg-felt-900/80 border border-felt-800 rounded-2xl p-6 sm:p-8 max-w-xl mx-auto w-full shadow-2xl backdrop-blur">
+            <h2 class="text-2xl font-bold mb-2 text-amber-100">Solver</h2>
+            <p class="text-slate-400 text-sm mb-6">Enter the four cards from your paper game (2-10, A, J, Q, K) and see every way to make 24.</p>
+
+            <div class="grid grid-cols-4 gap-2 sm:gap-4 mb-4">
+                <input type="text" maxlength="2" inputmode="text" autocomplete="off" aria-label="Card 1" class="solver-card mono text-center text-2xl font-bold uppercase bg-felt-950 border border-felt-800 rounded-lg py-4 text-amber-300 focus:outline-none focus:border-amber-500 w-full min-w-0" oninput="onSolverInput(event)" onkeydown="onSolverKey(event)">
+                <input type="text" maxlength="2" inputmode="text" autocomplete="off" aria-label="Card 2" class="solver-card mono text-center text-2xl font-bold uppercase bg-felt-950 border border-felt-800 rounded-lg py-4 text-amber-300 focus:outline-none focus:border-amber-500 w-full min-w-0" oninput="onSolverInput(event)" onkeydown="onSolverKey(event)">
+                <input type="text" maxlength="2" inputmode="text" autocomplete="off" aria-label="Card 3" class="solver-card mono text-center text-2xl font-bold uppercase bg-felt-950 border border-felt-800 rounded-lg py-4 text-amber-300 focus:outline-none focus:border-amber-500 w-full min-w-0" oninput="onSolverInput(event)" onkeydown="onSolverKey(event)">
+                <input type="text" maxlength="2" inputmode="text" autocomplete="off" aria-label="Card 4" class="solver-card mono text-center text-2xl font-bold uppercase bg-felt-950 border border-felt-800 rounded-lg py-4 text-amber-300 focus:outline-none focus:border-amber-500 w-full min-w-0" oninput="onSolverInput(event)" onkeydown="onSolverKey(event)">
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Face Cards Value</label>
+                <select id="solver-face" onchange="runSolver()" class="w-full bg-felt-950 border border-felt-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
+                    <option value="standard" selected>J=11, Q=12, K=13, A=1</option>
+                    <option value="ones">J, Q, K = 10, A = 1</option>
+                </select>
+            </div>
+
+            <div id="solver-result" class="bg-felt-950 border border-felt-800 rounded-xl p-4 mono text-sm mb-6 min-h-[4rem] max-h-72 overflow-y-auto select-text text-slate-300">Enter four cards.</div>
+
+            <div class="flex gap-3">
+                <button onclick="clearSolver()" class="flex-1 bg-felt-950 hover:bg-felt-800 text-slate-300 font-semibold py-3 px-4 rounded-xl border border-felt-800">Clear</button>
+                <button onclick="hideSolver()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-felt-950 font-bold py-3 px-4 rounded-xl shadow-lg">Back</button>
+            </div>
         </div>
 
         <!-- GAMEPLAY SCREEN -->
@@ -662,6 +693,94 @@
             document.getElementById('screen-summary').classList.add('hidden');
             document.getElementById('screen-game').classList.remove('hidden');
             startNewRound();
+        }
+
+        // --- Solver mode (paper cards) ---
+        function showSolver() {
+            document.getElementById('screen-setup').classList.add('hidden');
+            document.getElementById('screen-solver').classList.remove('hidden');
+            document.getElementById('game-status-badge').textContent = 'Solver';
+            document.querySelector('.solver-card').focus();
+        }
+
+        function hideSolver() {
+            document.getElementById('screen-solver').classList.add('hidden');
+            document.getElementById('screen-setup').classList.remove('hidden');
+            document.getElementById('game-status-badge').textContent = 'Lobby';
+        }
+
+        function clearSolver() {
+            const inputs = document.querySelectorAll('.solver-card');
+            inputs.forEach(i => i.value = '');
+            runSolver();
+            inputs[0].focus();
+        }
+
+        // 'A','J','Q','K' or 1-13 -> rank, else null
+        function parseCardRank(text) {
+            const t = text.trim().toUpperCase();
+            if (t === 'A') return 1;
+            if (t === 'J') return 11;
+            if (t === 'Q') return 12;
+            if (t === 'K') return 13;
+            if (/^\d{1,2}$/.test(t)) {
+                const n = parseInt(t, 10);
+                if (n >= 1 && n <= 13) return n;
+            }
+            return null;
+        }
+
+        function onSolverInput(e) {
+            const inputs = [...document.querySelectorAll('.solver-card')];
+            const i = inputs.indexOf(e.target);
+            const t = e.target.value.trim().toUpperCase();
+            // Auto-advance once the entry is unambiguous: a letter, or 2-9 (but "1" may become 10-13)
+            if (i < inputs.length - 1 && (/^[AJQK]$/.test(t) || /^[2-9]$/.test(t) || /^1[0-3]$/.test(t))) {
+                inputs[i + 1].focus();
+                inputs[i + 1].select();
+            }
+            runSolver();
+        }
+
+        function onSolverKey(e) {
+            const inputs = [...document.querySelectorAll('.solver-card')];
+            const i = inputs.indexOf(e.target);
+            if (e.key === 'Backspace' && e.target.value === '' && i > 0) inputs[i - 1].focus();
+            if (e.key === 'ArrowLeft' && i > 0 && e.target.selectionStart === 0) inputs[i - 1].focus();
+            if (e.key === 'ArrowRight' && i < inputs.length - 1 && e.target.selectionStart === e.target.value.length) inputs[i + 1].focus();
+        }
+
+        function runSolver() {
+            const out = document.getElementById('solver-result');
+            const raw = [...document.querySelectorAll('.solver-card')].map(i => i.value.trim());
+            const filled = raw.filter(v => v !== '');
+            if (filled.length === 0) { out.textContent = 'Enter four cards.'; return; }
+
+            const ranks = raw.map(v => v === '' ? undefined : parseCardRank(v));
+            if (ranks.some(r => r === null)) { out.textContent = 'Use 2-10, A, J, Q, K.'; return; }
+            if (filled.length < 4) { out.textContent = `${4 - filled.length} more card${filled.length === 3 ? '' : 's'} needed.`; return; }
+
+            const ones = document.getElementById('solver-face').value === 'ones';
+            const nums = ranks.map(r => ones && r > 10 ? 10 : r);
+            const solutions = solve24(nums);
+
+            out.textContent = '';
+            const head = document.createElement('div');
+            if (!solutions) {
+                head.className = 'text-rose-400 font-bold';
+                head.textContent = 'Impossible - no solution makes 24.';
+                out.appendChild(head);
+                return;
+            }
+            head.className = 'text-emerald-400 font-bold mb-2';
+            head.textContent = `Possible - ${solutions.length} unique solution${solutions.length === 1 ? '' : 's'}`;
+            out.appendChild(head);
+            for (const s of solutions) {
+                const row = document.createElement('div');
+                row.className = 'py-0.5';
+                row.textContent = `${s.expr} = 24`;
+                out.appendChild(row);
+            }
         }
 
         // --- 24 Game Solver & Validator Engine ---
