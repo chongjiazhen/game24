@@ -852,41 +852,73 @@
             // + and - chains flatten to one sum (added terms, subtracted terms), * and / chains
             // to one product (factors, divisors), so a-(b-c) and a+c-b count once. Nodes hold a
             // non-negative val plus a sign, so (a-b)*(c-d) and (b-a)*(d-c) also count once.
+            // Multiplying by 1 or adding 0 works equally well anywhere, so those parts are pulled
+            // out into idle lists: (3-2)*11+13 and (11+13)*(3-2) count once.
             const isVal = (x, v) => Math.abs(x.val - v) < 1e-9;
+            const byKey = (x, y) => x.key < y.key ? -1 : x.key > y.key ? 1 : 0;
             const build = (op, up, down, sign, val) => {
-                const byKey = (x, y) => x.key < y.key ? -1 : x.key > y.key ? 1 : 0;
                 up.sort(byKey);
                 down.sort(byKey);
                 const key = '(' + op + ' ' + up.map(x => x.key).join(' ') + ' | ' + down.map(x => x.key).join(' ') + ')';
                 return { op, up, down, sign, val, key };
             };
+            // Split a chain into the terms doing real work and the idle ones: terms equal to the
+            // identity (0 for sums, 1 for products) and pairs that cancel out (a-a, a/a)
+            const split = (op, up, down) => {
+                const identity = op === '+' ? 0 : 1;
+                const idle = [...up, ...down].filter(x => isVal(x, identity));
+                up = up.filter(x => !isVal(x, identity));
+                down = down.filter(x => {
+                    if (isVal(x, identity)) return false;
+                    const i = up.findIndex(y => y.key === x.key);
+                    if (i < 0) return true;
+                    idle.push(build(op, up.splice(i, 1), [x], 1, identity));
+                    return false;
+                });
+                return { up, down, idle: idle.sort(byKey) };
+            };
+            // Attach idle terms; units multiply by 1, zeros add 0
+            const finish = (n, sign, a, b, units, zeros) => ({
+                ...n, sign,
+                units: [...a.units, ...b.units, ...units],
+                zeros: [...a.zeros, ...b.zeros, ...zeros]
+            });
             const sum = (a, b, bSign) => {
-                let up = [], down = [];
+                let up = [], down = [], idle;
                 for (const [x, s] of [[a, a.sign], [b, b.sign * bSign]]) {
                     const [plus, minus] = x.op === '+' ? [x.up, x.down] : [[x], []];
                     (s > 0 ? up : down).push(...plus);
                     (s > 0 ? down : up).push(...minus);
                 }
+                ({ up, down, idle } = split('+', up, down));
+                const done = (n, sign) => finish(n, sign, a, b, [], idle);
+                if (up.length + down.length === 0) return done(idle.shift(), 1);
+                if (up.length + down.length === 1) return done(up[0] || down[0], up.length ? 1 : -1);
                 const val = a.sign * a.val + bSign * b.sign * b.val;
                 const n = build('+', up, down, 1, Math.abs(val));
-                if (val > 1e-9) return n;
-                const flipped = build('+', down, up, -1, Math.abs(val));
-                if (val < -1e-9) return flipped;
-                // Zero has no sign: pick one order, never one that starts with a minus
-                flipped.sign = 1;
-                return !up.length || (down.length && flipped.key < n.key) ? flipped : n;
+                if (val > 1e-9) return done(n, 1);
+                const flipped = build('+', down, up, 1, Math.abs(val));
+                if (val < -1e-9) return done(flipped, -1);
+                // Zero has no sign: pick one order
+                return done(flipped.key < n.key ? flipped : n, 1);
             };
             const product = (a, b, invert) => {
-                let up = [], down = [];
+                let up = [], down = [], idle;
                 for (const [x, inv] of [[a, false], [b, invert]]) {
                     const [num, den] = x.op === '*' ? [x.up, x.down] : [[x], []];
                     (inv ? down : up).push(...num);
                     (inv ? up : down).push(...den);
                 }
-                // Dividing by 1 is the same as multiplying by 1
-                up.push(...down.filter(x => isVal(x, 1)));
-                down = down.filter(x => !isVal(x, 1));
-                return build('*', up, down, a.sign * b.sign, invert ? a.val / b.val : a.val * b.val);
+                ({ up, down, idle } = split('*', up, down));
+                if (!up.length) {
+                    // Only 1s on top (1 or 1/x): one of them has to stay
+                    const one = idle.shift();
+                    if (one.op === '*') { up = [...one.up]; down.push(...one.down); }
+                    else up = [one];
+                }
+                const n = up.length === 1 && !down.length ? up[0]
+                    : build('*', up, down, 1, invert ? a.val / b.val : a.val * b.val);
+                return finish(n, a.sign * b.sign, a, b, idle, []);
             };
             const render = (n) => {
                 if (!n.op) return n.key;
@@ -894,6 +926,12 @@
                 const part = (c) => n.op === '*' && c.op ? '(' + render(c) + ')' : render(c);
                 const inverse = n.op === '+' ? '-' : '/';
                 return n.up.map(part).join(n.op) + n.down.map(c => inverse + part(c)).join('');
+            };
+            const renderAll = (n) => {
+                const wrapSum = (x) => x.op === '+' ? '(' + render(x) + ')' : render(x);
+                return (n.units.length ? wrapSum(n) : render(n))
+                    + n.units.map(u => '*' + wrapSum(u)).join('')
+                    + n.zeros.map(z => '+' + render(z)).join('');
             };
             function getExprs(list) {
                 if (list.length === 1) {
@@ -923,9 +961,14 @@
                 return results;
             }
 
-            let initial = nums.map(n => ({ val: n, sign: 1, op: null, key: n.toString() }));
+            let initial = nums.map(n => ({ val: n, sign: 1, op: null, key: n.toString(), units: [], zeros: [] }));
             let seen = new Map();
-            for (let sol of getExprs(initial)) if (!seen.has(sol.key)) seen.set(sol.key, { expr: render(sol) });
+            for (let sol of getExprs(initial)) {
+                sol.units.sort(byKey);
+                sol.zeros.sort(byKey);
+                const key = [sol, ...sol.units, ...sol.zeros].map(x => x.key).join(' ');
+                if (!seen.has(key)) seen.set(key, { expr: renderAll(sol) });
+            }
             let unique = [...seen.values()];
             return unique.length > 0 ? unique : null;
         }
