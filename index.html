@@ -848,32 +848,56 @@
         }
 
         function solve24(nums, target = 24) {
-            // Recursive solver returning all solutions, deduplicated up to commutativity
-            // and associativity of + and * (1*2*3*4 and 4*3*2*1 count once).
-            const node = (op, a, b, val) => {
-                // Flatten chains of the same commutative op and sort the operands
-                let args = [];
-                for (let x of [a, b]) {
-                    if ((op === '+' || op === '*') && x.op === op) args.push(...x.args);
-                    else args.push(x);
+            // Recursive solver returning all solutions, deduplicated by canonical form:
+            // + and - chains flatten to one sum (added terms, subtracted terms), * and / chains
+            // to one product (factors, divisors), so a-(b-c) and a+c-b count once. Nodes hold a
+            // non-negative val plus a sign, so (a-b)*(c-d) and (b-a)*(d-c) also count once.
+            const isVal = (x, v) => Math.abs(x.val - v) < 1e-9;
+            const build = (op, up, down, sign, val) => {
+                const byKey = (x, y) => x.key < y.key ? -1 : x.key > y.key ? 1 : 0;
+                up.sort(byKey);
+                down.sort(byKey);
+                const key = '(' + op + ' ' + up.map(x => x.key).join(' ') + ' | ' + down.map(x => x.key).join(' ') + ')';
+                return { op, up, down, sign, val, key };
+            };
+            const sum = (a, b, bSign) => {
+                let up = [], down = [];
+                for (const [x, s] of [[a, a.sign], [b, b.sign * bSign]]) {
+                    const [plus, minus] = x.op === '+' ? [x.up, x.down] : [[x], []];
+                    (s > 0 ? up : down).push(...plus);
+                    (s > 0 ? down : up).push(...minus);
                 }
-                if (op === '+' || op === '*') args.sort((x, y) => x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
-                const key = '(' + args.map(x => x.key).join(op) + ')';
-                return { val, op, args, key };
+                const val = a.sign * a.val + bSign * b.sign * b.val;
+                const n = build('+', up, down, 1, Math.abs(val));
+                if (val > 1e-9) return n;
+                const flipped = build('+', down, up, -1, Math.abs(val));
+                if (val < -1e-9) return flipped;
+                // Zero has no sign: pick one order, never one that starts with a minus
+                flipped.sign = 1;
+                return !up.length || (down.length && flipped.key < n.key) ? flipped : n;
+            };
+            const product = (a, b, invert) => {
+                let up = [], down = [];
+                for (const [x, inv] of [[a, false], [b, invert]]) {
+                    const [num, den] = x.op === '*' ? [x.up, x.down] : [[x], []];
+                    (inv ? down : up).push(...num);
+                    (inv ? up : down).push(...den);
+                }
+                // Dividing by 1 is the same as multiplying by 1
+                up.push(...down.filter(x => isVal(x, 1)));
+                down = down.filter(x => !isVal(x, 1));
+                return build('*', up, down, a.sign * b.sign, invert ? a.val / b.val : a.val * b.val);
             };
             const render = (n) => {
                 if (!n.op) return n.key;
-                const wrap = (c) => c.op ? '(' + render(c) + ')' : render(c);
-                if (n.op === '+') return n.args.map(render).join('+');
-                if (n.op === '*') return n.args.map(c => c.op === '+' || c.op === '-' ? '(' + render(c) + ')' : render(c)).join('*');
-                // - and /: left keeps its shape if it binds tighter, right always wraps when compound
-                const [l, r] = n.args;
-                const left = (n.op === '/' && (l.op === '+' || l.op === '-')) ? '(' + render(l) + ')' : render(l);
-                return left + n.op + wrap(r);
+                // Sums hold only products and cards; products hold only sums and cards
+                const part = (c) => n.op === '*' && c.op ? '(' + render(c) + ')' : render(c);
+                const inverse = n.op === '+' ? '-' : '/';
+                return n.up.map(part).join(n.op) + n.down.map(c => inverse + part(c)).join('');
             };
             function getExprs(list) {
                 if (list.length === 1) {
-                    if (Math.abs(list[0].val - target) < 0.0001) return [list[0]];
+                    if (Math.abs(list[0].sign * list[0].val - target) < 0.0001) return [list[0]];
                     return [];
                 }
                 let results = [];
@@ -885,13 +909,11 @@
 
                         let a = list[i], b = list[j];
                         let combos = [
-                            node('+', a, b, a.val + b.val),
-                            node('*', a, b, a.val * b.val),
-                            node('-', a, b, a.val - b.val),
-                            node('-', b, a, b.val - a.val)
+                            sum(a, b, 1),
+                            sum(a, b, -1),
+                            product(a, b, false)
                         ];
-                        if (b.val !== 0) combos.push(node('/', a, b, a.val / b.val));
-                        if (a.val !== 0) combos.push(node('/', b, a, b.val / a.val));
+                        if (!isVal(b, 0)) combos.push(product(a, b, true));
 
                         for (let c of combos) {
                             results.push(...getExprs([c, ...rest]));
@@ -901,7 +923,7 @@
                 return results;
             }
 
-            let initial = nums.map(n => ({ val: n, op: null, args: [], key: n.toString() }));
+            let initial = nums.map(n => ({ val: n, sign: 1, op: null, key: n.toString() }));
             let seen = new Map();
             for (let sol of getExprs(initial)) if (!seen.has(sol.key)) seen.set(sol.key, { expr: render(sol) });
             let unique = [...seen.values()];
